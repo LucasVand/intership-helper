@@ -10,6 +10,7 @@ import {
   findDuplicateRows,
   computeNewEntries,
   computeToUpdate,
+  selectSyncRows,
 } from "../scripts/sync-internships";
 import type { ScrapedInternship } from "../scripts/sources/types";
 
@@ -264,6 +265,44 @@ describe("computeNewEntries", () => {
       { source: "simplify", company: "A", role: "R", location: "NYC", applicationLink: "https://example.com/existing?ref=1" },
     ];
     expect(computeNewEntries(scraped, existingMap)).toHaveLength(0);
+  });
+});
+
+describe("selectSyncRows", () => {
+  const supplementalRow: ScrapedInternship = {
+    source: "canadian-internship-list",
+    company: "Example",
+    role: "Software Intern",
+    location: "Toronto, ON",
+    applicationLink: "https://example.com/job",
+  };
+
+  it("gives existing feeds priority over a supplemental URL variant in the same run", () => {
+    const primaryRow: ScrapedInternship = {
+      ...supplementalRow,
+      source: "simplify",
+      role: "Software Engineering Intern",
+      applicationLink: "https://example.com/job?utm_source=Simplify",
+      isFaang: true,
+    };
+    const existing = new Map([[supplementalRow.applicationLink, { source: supplementalRow.source }]]);
+
+    expect(selectSyncRows([supplementalRow, primaryRow], existing)).toEqual([primaryRow]);
+  });
+
+  it("keeps previously stored primary and manual listings while allowing supplemental refreshes", () => {
+    const primaryOverlap = { ...supplementalRow, applicationLink: "https://example.com/primary" };
+    const manualOverlap = { ...supplementalRow, applicationLink: "https://example.com/manual" };
+    const genuinelyNew = { ...supplementalRow, applicationLink: "https://example.com/new?utm_source=list" };
+    const repeat = { ...genuinelyNew, applicationLink: "https://example.com/new" };
+    const existing = new Map([
+      [primaryOverlap.applicationLink, { source: "canadian-tech" }],
+      [manualOverlap.applicationLink, { source: "manual" }],
+      [supplementalRow.applicationLink, { source: supplementalRow.source }],
+    ]);
+
+    expect(selectSyncRows([primaryOverlap, manualOverlap, supplementalRow, genuinelyNew, repeat], existing))
+      .toEqual([supplementalRow, genuinelyNew]);
   });
 });
 

@@ -31,9 +31,15 @@ npm run db:generate   # drizzle-kit generate — creates ./drizzle/*.sql (alread
 npm run db:push       # drizzle-kit push — push schema directly (dev, no SQL)
 npm run db:migrate    # drizzle-kit migrate — apply generated SQL
 npm run db:studio     # drizzle-kit studio --port 4983 — GUI on http://localhost:4983
-npm run db:sync       # tsx scripts/sync-internships.ts — fetches SimplifyJobs and Canadian Tech README tables and upserts normalized listings
+npm run db:sync       # Fetch listings from the configured GitHub sources and sync them to Postgres
 npm run db:sync:dry   # dry-run without DB writes
 ```
+
+The sync reads listings from [SimplifyJobs](https://github.com/SimplifyJobs/Summer2027-Internships),
+[Canadian Tech Internships](https://github.com/negarprh/Canadian-Tech-Internships-2027), and
+[Canadian Internship List](https://github.com/Bobwillrule/Canadian-Internship-List).
+The Canadian Internship List adds listings with new application links and refreshes its own listings.
+If its README is unavailable, the other feeds still sync and Sync History shows a warning.
 
 The production migration image is separate from the Next.js runtime image and contains the
 Drizzle CLI plus migration files. Start Postgres, run the one-shot migration container, then

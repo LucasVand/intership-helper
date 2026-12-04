@@ -340,8 +340,8 @@ export default function SyncHistoryPage() {
 
                         {run.scrapedUrl && <p className="mt-2 text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Source: {run.scrapedUrl}</p>}
                         {run.error && (
-                          <div className="mt-2 rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-xs text-red-800 dark:text-red-200">
-                            <span className="font-medium">Error:</span> {run.error}
+                          <div className={`mt-2 rounded-xl border px-3 py-2 text-xs ${run.status === "failed" ? statusClasses("failed") : statusClasses("dry_run")}`}>
+                            <span className="font-medium">{run.status === "failed" ? "Error" : "Warning"}</span> · {run.error}
                           </div>
                         )}
 

@@ -158,6 +158,7 @@ export default function PicksPage() {
               <option value="all">All sources</option>
               <option value="simplify">Simplify</option>
               <option value="canadian-tech">Canadian Tech</option>
+              <option value="canadian-internship-list">Canadian Internship List</option>
               <option value="manual">Manual</option>
               <option value="multiple">Multiple sources</option>
             </select>
