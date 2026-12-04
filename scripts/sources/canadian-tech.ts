@@ -14,7 +14,16 @@ export function parsePostedAt(value: string): Date | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
-export function parseCanadianMarkdown(markdown: string): ScrapedInternship[] {
+function readBadgeLink(cell: string): string | undefined {
+  const links = [...cell.matchAll(/\]\(([^)]+)\)/g)];
+  return links.at(-1)?.[1]?.trim();
+}
+
+export function parseCanadianMarkdown(
+  markdown: string,
+  source: ScrapedInternship["source"] = "canadian-tech",
+  readApplyLink = readBadgeLink,
+): ScrapedInternship[] {
   const result: ScrapedInternship[] = [];
   let lastCompany = "";
 
@@ -33,12 +42,11 @@ export function parseCanadianMarkdown(markdown: string): ScrapedInternship[] {
     const company = isContinuation ? lastCompany : rawCompany;
     const role = tds[1].replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").trim();
     const location = tds[2].trim();
-    const links = [...tds[3].matchAll(/\]\(([^)]+)\)/g)];
-    const applicationLink = links.at(-1)?.[1]?.trim();
+    const applicationLink = readApplyLink(tds[3]);
     if (!company || !role || !applicationLink || /^company$/i.test(company)) continue;
     if (!isContinuation) lastCompany = company;
     result.push({
-      source: "canadian-tech",
+      source,
       company,
       role,
       location,

@@ -1,4 +1,4 @@
-export type InternshipSource = "simplify" | "canadian-tech" | "multiple";
+export type InternshipSource = "simplify" | "canadian-tech" | "canadian-internship-list" | "multiple";
 
 export type ScrapedInternship = {
   source: InternshipSource;

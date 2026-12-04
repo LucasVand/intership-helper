@@ -18,6 +18,12 @@ export type Internship = {
 
 export type TagKey = "is_faang" | "is_closed" | "no_sponsorship" | "requires_citizenship" | "requires_advanced_degree";
 
+const sourceLabels: Record<string, string> = {
+  "canadian-tech": "Canadian Tech",
+  "canadian-internship-list": "Canadian Internship List",
+  multiple: "Multiple sources",
+};
+
 function ageBadgeClasses(age?: string): string {
   const d = (() => {
     if (!age) return 999;
@@ -159,7 +165,7 @@ export function InternshipCard({ job, onToggle, onDislike, showLegend = true, on
       )}
       <div className="mt-3 flex items-center justify-between text-[11px] text-zinc-400 dark:text-zinc-500">
         <span className="truncate">
-          {job.source === "canadian-tech" ? "Canadian Tech" : job.source === "multiple" ? "Multiple sources" : "SimplifyJobs"} • id {job.id}
+          {(job.source && sourceLabels[job.source]) || "SimplifyJobs"} • id {job.id}
         </span>
         <span className="font-mono flex items-center gap-1.5">
           {job.applied && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />} {job.age ?? "—"}

@@ -4,12 +4,13 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { eq, inArray } from "drizzle-orm";
 import { internships, syncRuns } from "../db/schema";
+import { canadianInternshipListSource } from "./sources/canadian-internship-list";
 import { canadianTechSource } from "./sources/canadian-tech";
 import { simplifySource } from "./sources/simplify";
 import type { ScrapedInternship } from "./sources/types";
 import { normalizeApplicationLink } from "./normalize-url";
 
-const SOURCES = [simplifySource, canadianTechSource] as const;
+const SOURCES = [simplifySource, canadianTechSource, canadianInternshipListSource] as const;
 
 // For dedup only — never saved to DB. Re-uses pre-45a61aa logic (bab9786).
 const TRACKING_PARAMETER = /^(utm_[^=]*|fbclid|gclid|dclid|msclkid|igshid|yclid|mc_cid|mc_eid|_ga|_gl)$/i;
@@ -204,10 +205,10 @@ export function maybeWriteLogFile(logFilePath: string | null, payload: unknown) 
   }
 }
 
-export function findDuplicateRows(existing: Array<{ applicationLink: string } & Record<string, any>>) {
+export function findDuplicateRows<Row extends { applicationLink: string }>(existing: Row[]) {
   // Group by normalized key, but keep raw link for survivor
-  const existingMap = new Map<string, (typeof existing)[number]>();
-  const duplicateRows: Array<{ duplicate: (typeof existing)[number]; survivor: (typeof existing)[number] }> = [];
+  const existingMap = new Map<string, Row>();
+  const duplicateRows: Array<{ duplicate: Row; survivor: Row }> = [];
   for (const r of existing) {
     const key = dedupKey(r.applicationLink);
     const survivor = existingMap.get(key);
@@ -217,10 +218,10 @@ export function findDuplicateRows(existing: Array<{ applicationLink: string } & 
       const rowIsRaw = r.applicationLink.trim() !== normalizeForDedup(r.applicationLink);
       if (rowIsRaw && !survivorIsRaw) {
         // swap: row is raw, survivor is normalized -> row becomes survivor
-        duplicateRows.push({ duplicate: survivor as any, survivor: r as any });
-        existingMap.set(key, r as any);
+        duplicateRows.push({ duplicate: survivor, survivor: r });
+        existingMap.set(key, r);
       } else {
-        duplicateRows.push({ duplicate: r as any, survivor });
+        duplicateRows.push({ duplicate: r, survivor });
       }
     } else existingMap.set(key, r as any);
   }
@@ -236,6 +237,24 @@ export function computeNewEntries(
     const dedup = dedupKey(r.applicationLink);
     if (!dedup || existingMap.has(dedup) || seenScrapedLinks.has(dedup)) return false;
     seenScrapedLinks.add(dedup);
+    return true;
+  });
+}
+
+export function selectSyncRows(
+  scraped: ScrapedInternship[],
+  existingMap: ReadonlyMap<string, { source: string }>,
+): ScrapedInternship[] {
+  const supplement = canadianInternshipListSource.source;
+  const claimedLinks = new Set(scraped.filter((row) => row.source !== supplement).map(makeDedupKey));
+
+  // The supplemental feed owns only its own listings and links the other feeds have not claimed.
+  return scraped.filter((row) => {
+    if (row.source !== supplement) return true;
+    const key = makeDedupKey(row);
+    const existing = existingMap.get(key);
+    if (claimedLinks.has(key) || (existing && existing.source !== supplement)) return false;
+    claimedLinks.add(key);
     return true;
   });
 }
@@ -377,10 +396,17 @@ export async function runSync(options: RunSyncOptions): Promise<RunSyncResult> {
 
   let scraped: ScrapedInternship[] = [];
   let perSourceScraped: Record<string, number> = {};
+  let sourceWarning: string | null = null;
   try {
     const batches = await Promise.all(
       SOURCES.map(async (source) => {
-        const rows = await source.fetchAndParse();
+        const rows = await source.fetchAndParse().catch((error: unknown) => {
+          if (source !== canadianInternshipListSource) throw error;
+          const message = error instanceof Error ? error.message : String(error);
+          sourceWarning = `${source.source} skipped: ${message}`.slice(0, 500);
+          console.warn(sourceWarning);
+          return [];
+        });
         console.log(`  ${source.source}: found ${rows.length} rows`);
         return rows;
       })
@@ -444,7 +470,7 @@ export async function runSync(options: RunSyncOptions): Promise<RunSyncResult> {
     throw e;
   }
 
-  const { existingMap, duplicateRows } = findDuplicateRows(existing as any);
+  const { existingMap, duplicateRows } = findDuplicateRows(existing);
 
   if (duplicateRows.length > 0) {
     console.log(`Found ${duplicateRows.length} existing duplicate URL variant${duplicateRows.length === 1 ? "" : "s"} to consolidate`);
@@ -480,8 +506,9 @@ export async function runSync(options: RunSyncOptions): Promise<RunSyncResult> {
   }
   const existingAfterDedup = existing.length - duplicateRows.length;
 
-  const newEntries = computeNewEntries(scraped, existingMap);
-  const toUpdate = computeToUpdate(scraped, existingMap);
+  const syncRows = selectSyncRows(scraped, existingMap);
+  const newEntries = computeNewEntries(syncRows, existingMap);
+  const toUpdate = computeToUpdate(syncRows, existingMap);
 
   console.log(`New entries to insert: ${newEntries.length} (out of ${scraped.length} scraped)`);
   console.log(`Existing rows needing update: ${toUpdate.length}`);
@@ -544,7 +571,7 @@ export async function runSync(options: RunSyncOptions): Promise<RunSyncResult> {
       totalAfter: existingAfterDedup,
       durationMs,
       status: "success",
-      error: null,
+      error: sourceWarning,
       scrapedUrl: SOURCES.map((s) => s.url).join(","),
       details,
     });
@@ -588,7 +615,7 @@ export async function runSync(options: RunSyncOptions): Promise<RunSyncResult> {
       totalAfter: existingAfterDedup,
       durationMs,
       status: "dry_run",
-      error: null,
+      error: sourceWarning,
       scrapedUrl: SOURCES.map((s) => s.url).join(","),
       details,
     });
@@ -675,7 +702,7 @@ export async function runSync(options: RunSyncOptions): Promise<RunSyncResult> {
     totalAfter: existingAfterDedup + inserted,
     durationMs,
     status: "success",
-    error: null,
+    error: sourceWarning,
     scrapedUrl: SOURCES.map((s) => s.url).join(","),
     details,
   });
